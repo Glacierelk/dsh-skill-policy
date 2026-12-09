@@ -1,0 +1,13 @@
+node_modules/
+coverage/
+.DS_Store
+.env
+.env.*
+.npmrc
+*.local
+*.local.*
+*.log
+*.pem
+*.key
+.dsh/
+.agents/
