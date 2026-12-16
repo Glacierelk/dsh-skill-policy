@@ -17,10 +17,20 @@ const catalog = (names = skills, extra = {}) => user('skill-catalog', {
 })
 const rule = (match = {}, extras = {}) => ({ id: randomUUID(), label: 'Test', enabled: true, skills: skills.slice(0, 2), mode: 'manual', match, ...extras })
 
-function harnessSession() {
+async function harnessSession() {
   if (!process.env.DSH_INSTALL_DIR) return
   const req = createRequire(join(process.env.DSH_INSTALL_DIR, 'package.json'))
-  return import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session')))
+  const base = await import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session')))
+  if (base.Session?.create) return () => base.Session.create('test-skill-policy')
+  const [store, data] = await Promise.all([
+    import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session-store'))),
+    import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session-data'))),
+  ])
+  return () => {
+    const header = base.buildSessionHeader('test-skill-policy')
+    const log = base.checkSessionLog('test-skill-policy', header, undefined, 0, 'create')
+    return store.Session.fromData(new data.ArraySessionData(log), { mode: 'create' })
+  }
 }
 
 function fakeSession() {
@@ -108,8 +118,8 @@ test('fresh catalog keeps ordinary skills and explicit manual invocation unchang
 })
 
 test('same-session model switch redacts old catalogs without touching explicit loads or unclaimed user text', async t => {
-  const installed = await harnessSession()
-  for (const [label, session] of [['adapter fixture', fakeSession()], ...(installed ? [['real DSH Session', installed.Session.create('test-skill-policy')]] : [])]) {
+  const createInstalled = await harnessSession()
+  for (const [label, session] of [['adapter fixture', fakeSession()], ...(createInstalled ? [['real DSH Session', createInstalled()]] : [])]) {
     await t.test(label, () => {
       const old = catalog()
       const manual = user('skill-invocation', { name: 'paper-review', form: 'instructions' })

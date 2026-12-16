@@ -10,7 +10,7 @@
 dsh plugin --profile web add github:Glacierelk/dsh-skill-policy
 ```
 
-启用插件后刷新 Web 页面。此插件在 DSH `0.2.2-rc.5` 上验证过。
+启用插件后刷新 Web 页面。此插件在 DSH `0.2.2-rc.5` 与 `0.3.0-rc.2` 上验证过。
 
 ## 使用
 
