@@ -43,6 +43,28 @@ function delayLimit(promise, ms, fallback) {
     .finally(() => clearTimeout(timeout))
 }
 
+function workspaceMainDirectory(registry, workspace) {
+  if (typeof workspace?.path === 'string') return workspace.path
+  if (workspace?.defaultEnvironmentId !== undefined && typeof registry?.environments?.mainDirectory === 'function') {
+    try { return registry.environments.mainDirectory(workspace.defaultEnvironmentId) }
+    catch { return undefined }
+  }
+  return undefined
+}
+
+function workspaceDirectories(registry, workspace) {
+  const dirs = []
+  const main = workspaceMainDirectory(registry, workspace)
+  if (typeof main === 'string' && main) dirs.push(main)
+  if (workspace?.defaultEnvironmentId !== undefined && typeof registry?.environments?.get === 'function') {
+    const env = registry.environments.get(workspace.defaultEnvironmentId)
+    for (const resource of env?.resources ?? []) {
+      if (resource?.kind === 'dir' && typeof resource.path === 'string' && resource.path) dirs.push(resource.path)
+    }
+  }
+  return [...new Set(dirs)]
+}
+
 export function inventory(ctx) {
   let cachedProviders
   let providerExpiry = 0
@@ -60,9 +82,13 @@ export function inventory(ctx) {
   }
 
   return async function list(selected, signal) {
-    const workspaces = ctx.workspaceRegistry.list().map(({ id, title, path }) => ({ id, label: title || path, path }))
-    const cwd = workspaces.find(workspace => workspace.id === selected)?.path
-    if (selected && !cwd) throw new PolicyError(404, 'Workspace no longer exists')
+    const workspaces = ctx.workspaceRegistry.list().map(item => {
+      const path = workspaceMainDirectory(ctx.workspaceRegistry, item) ?? ''
+      return { id: item.id, label: item.title || path || item.id, path }
+    })
+    const selectedWorkspace = selected ? workspaces.find(workspace => workspace.id === selected) : undefined
+    if (selected && !selectedWorkspace) throw new PolicyError(404, 'Workspace no longer exists')
+    const cwd = selectedWorkspace?.path || undefined
     const [presets, routes] = await Promise.all([ctx.agentPresets.list(), providers()])
     const skills = new Map()
     function collect(entries) {
@@ -110,10 +136,10 @@ export async function targetFor(ctx, agent, selection, signal, rules) {
   }))
   const workspaces = ctx.workspaceRegistry.list()
   const workspace = workspaces.find(item => item.sessionIds.includes(session.id))
-    ?? workspaces.find(item => paths[1].includes(item.path))
-    ?? workspaces.find(item => paths[0].includes(item.path))
+    ?? workspaces.find(item => workspaceDirectories(ctx.workspaceRegistry, item).some(dir => paths[1].includes(dir)))
+    ?? workspaces.find(item => workspaceDirectories(ctx.workspaceRegistry, item).some(dir => paths[0].includes(dir)))
   target.workspaceId = workspace?.id
-  target.paths = [...new Set([...paths.flat(), ...(workspace ? [workspace.path] : [])])]
+  target.paths = [...new Set([...paths.flat(), ...(workspace ? workspaceDirectories(ctx.workspaceRegistry, workspace) : [])])]
   signal.throwIfAborted()
   return target
 }

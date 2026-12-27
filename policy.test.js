@@ -84,6 +84,37 @@ test('exact absolute workspace spelling, workspace ID, and scoped cwd resolution
   assert.equal((await targetFor(ctx, { session: fakeSession() }, { provider: 'p', model: 'm' }, AbortSignal.timeout(2000), [rule()])).workspaceId, undefined)
 })
 
+test('DSH 0.4 workspace environments: inventory and targetFor resolve defaultEnvironmentId without Workspace.path', async () => {
+  const mainDir = process.cwd()
+  const extraDir = join(mainDir, 'extra-env-dir')
+  const envs = new Map([['env-1', { id: 'env-1', resources: [{ kind: 'dir', path: mainDir }, { kind: 'dir', path: extraDir }] }]])
+  const workspaceRegistry = {
+    list: () => [{ id: 'ws-env', title: 'Env Workspace', defaultEnvironmentId: 'env-1', sessionIds: ['session-test'] }],
+    environments: {
+      get: id => envs.get(id),
+      mainDirectory: id => envs.get(id).resources[0].path,
+    },
+  }
+  const { ctx } = fixture()
+  ctx.workspaceRegistry = workspaceRegistry
+  const list = inventory(ctx)
+  const result = await list('ws-env', AbortSignal.timeout(1000))
+  assert.deepEqual(result.workspaces, [{ id: 'ws-env', label: 'Env Workspace', path: mainDir }])
+  assert.deepEqual(result.skills.map(skill => skill.name), ['drawing', 'project-only'])
+
+  const rows = parseRules([rule({ workspace: extraDir }), rule({ workspace: 'ws-env' })])
+  const scope = await targetFor(ctx, { session: fakeSession() }, { provider: 'p', model: 'm' }, AbortSignal.timeout(2000), rows)
+  assert.equal(scope.workspaceId, 'ws-env')
+  assert.ok(scope.paths.includes(mainDir))
+  assert.ok(scope.paths.includes(extraDir))
+  assert.deepEqual([...matchingManual(rows, scope)], skills.slice(0, 2))
+
+  const unattached = fakeSession()
+  unattached.id = 'session-other'
+  const byPath = await targetFor(ctx, { session: unattached }, { provider: 'p', model: 'm' }, AbortSignal.timeout(2000), rows)
+  assert.equal(byPath.workspaceId, 'ws-env')
+})
+
 test('validation rejects bad names, duplicate IDs and unknown conditions', () => {
   const row = rule()
   assert.throws(() => parseRules([row, row]), /duplicate/)
